@@ -1,7 +1,7 @@
 'use client';
 
 import { useTheme } from 'next-themes';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -9,10 +9,45 @@ export function ThemeToggle() {
   useEffect(() => setMounted(true), []);
 
   const isDark = resolvedTheme === 'dark';
+
+  // Spread the new theme out from the button as a growing circle where supported.
+  function toggle(event: MouseEvent<HTMLButtonElement>) {
+    const next = isDark ? 'light' : 'dark';
+    const root = document.documentElement;
+    if (
+      !document.startViewTransition ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      setTheme(next);
+      return;
+    }
+    const box = event.currentTarget.getBoundingClientRect();
+    // Keyboard and scripted clicks have no pointer position; start from the button instead.
+    const x = event.detail ? event.clientX : box.left + box.width / 2;
+    const y = event.detail ? event.clientY : box.top + box.height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const transition = document.startViewTransition(() => {
+      root.classList.toggle('dark', next === 'dark');
+      root.style.colorScheme = next;
+      setTheme(next);
+    });
+    transition.ready
+      .then(() =>
+        root.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
+          {
+            duration: 520,
+            easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          },
+        ),
+      )
+      .catch(() => {});
+  }
   return (
     <button
       type="button"
-      onClick={() => setTheme(isDark ? 'light' : 'dark')}
+      onClick={toggle}
       aria-label={mounted ? `Switch to ${isDark ? 'light' : 'dark'} theme` : 'Toggle theme'}
       className="text-fg-muted hover:bg-bg-alt hover:text-fg flex h-11 w-11 shrink-0 items-center justify-center transition-colors"
     >

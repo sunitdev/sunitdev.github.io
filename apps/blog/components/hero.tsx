@@ -1,4 +1,5 @@
 import { JournalArt } from './journal-art';
+import { HeroPeriod } from './hero-period';
 
 export function Hero() {
   return (
@@ -9,7 +10,8 @@ export function Hero() {
           Ideas,
           <br />
           <span className="hero-line">
-            made tangible<span className="period">.</span>
+            made tangible
+            <HeroPeriod />
           </span>
         </h1>
         <p className="hero-intro">
@@ -24,6 +26,7 @@ export function Hero() {
           Discoveries
           <br />
           Work in progress
+          <span className="hero-hint">Move through the lines · click to add a thought</span>
         </figcaption>
       </figure>
     </section>

@@ -4,11 +4,26 @@ import { SiteShell } from '@/components/site-shell';
 import { Hero } from '@/components/hero';
 import { featuredPost } from '@/content/posts';
 import { notebookPreviewImage } from '@/lib/notebooks';
+import { highlightPython } from '@/lib/notebook-highlight';
+import { PiPreview } from '@/components/pi-preview';
+import { MarginNote } from '@/components/margin-note';
+
+// The same idea the live preview animates, kept short enough to read at a glance.
+const piSnippet = `from random import random
+
+inside = 0
+for n in range(1, samples + 1):
+    x, y = random(), random()
+    # Inside the quarter circle?
+    inside += x * x + y * y <= 1
+
+estimate = 4 * inside / n  # → π`;
 
 export default function Home() {
   const previewSrc = featuredPost?.previewImage
     ? notebookPreviewImage(featuredPost.notebook)
     : undefined;
+  const postHref = featuredPost ? `/blog/${featuredPost.slug}/` : '/blog/';
   return (
     <SiteShell>
       <Hero />
@@ -25,11 +40,19 @@ export default function Home() {
                 <Link href={`/blog/${featuredPost.slug}/`}>{featuredPost.title}</Link>
               </h2>
               <p className="featured-description">{featuredPost.description}</p>
-              <Link href={`/blog/${featuredPost.slug}/`} className="journal-link">
-                Read the notebook ↗
+              <Link href={postHref} className="journal-link">
+                Read the notebook <span className="link-arrow link-arrow-up">↗</span>
               </Link>
             </div>
-            {featuredPost.previewImage && previewSrc && (
+            {featuredPost.previewImage && previewSrc && featuredPost.slug === 'estimating-pi' ? (
+              <PiPreview
+                fallbackSrc={previewSrc}
+                alt={featuredPost.previewImage.alt}
+                caption={featuredPost.previewImage.caption}
+                codeHtml={highlightPython(piSnippet)}
+                href={postHref}
+              />
+            ) : featuredPost.previewImage && previewSrc ? (
               <figure className="featured-plot">
                 <img
                   src={previewSrc}
@@ -42,7 +65,7 @@ export default function Home() {
                   {featuredPost.previewImage.caption}
                 </figcaption>
               </figure>
-            )}
+            ) : null}
             <aside className="featured-aside">
               <h3>A simple simulation</h3>
               <p>
@@ -60,9 +83,26 @@ export default function Home() {
             </h2>
           </div>
           <p>
-            I&apos;m Sunit. This is a place to learn out loud, follow curiosity, and share what I
-            discover along the way. Some ideas become notes; others become experiments you can try
-            for yourself.
+            I&apos;m Sunit. This is a place to{' '}
+            <MarginNote note="Posts go up while I'm still figuring things out, so expect rough edges and the occasional revision.">
+              learn out loud
+            </MarginNote>
+            ,{' '}
+            <MarginNote note="There's no content calendar. A topic lands here when a question won't leave me alone.">
+              follow curiosity
+            </MarginNote>
+            , and share what I discover along the way. Some ideas become notes; others become{' '}
+            <MarginNote
+              note={
+                <>
+                  Every experiment runs Python right in your browser, with nothing to install.{' '}
+                  <Link href={postHref}>Start with the featured one →</Link>
+                </>
+              }
+            >
+              experiments you can try for yourself
+            </MarginNote>
+            .
           </p>
         </section>
       </div>

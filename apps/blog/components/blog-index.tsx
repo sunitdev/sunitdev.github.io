@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { posts, type Post } from '@/content/posts';
 import { notebookPreviewImage } from '@/lib/notebooks';
+import { JournalFilter } from './journal-filter';
 
 function EssayRow({ post, number }: { post: Post; number: number }) {
   const previewSrc = post.previewImage ? notebookPreviewImage(post.notebook) : undefined;
@@ -21,7 +22,9 @@ function EssayRow({ post, number }: { post: Post; number: number }) {
             className="row-arrow"
             aria-label={`Read ${post.title}`}
           >
-            <span aria-hidden="true">→</span>
+            <span aria-hidden="true" className="link-arrow">
+              →
+            </span>
           </Link>
         </div>
         <p>{post.description}</p>
@@ -42,9 +45,18 @@ export function BlogIndex() {
   return (
     <div className="blog-index">
       {posts.length === 0 && <p className="text-fg-muted">No published notebooks yet.</p>}
-      {posts.map((post, index) => (
-        <EssayRow key={post.slug} post={post} number={index + 1} />
-      ))}
+      {posts.length > 0 && (
+        <JournalFilter
+          items={posts.map((post) => ({
+            key: post.slug,
+            topic: post.topic,
+            text: [post.title, post.description, post.topic, post.label].join(' ').toLowerCase(),
+          }))}
+          rows={posts.map((post, index) => (
+            <EssayRow key={post.slug} post={post} number={index + 1} />
+          ))}
+        />
+      )}
     </div>
   );
 }

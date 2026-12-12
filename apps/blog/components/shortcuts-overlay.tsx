@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 const shortcuts: { keys: string[]; label: string }[] = [
   { keys: ['?'], label: 'show / hide this list' },
   { keys: ['g', 'b'], label: 'open blog' },
+  { keys: ['/'], label: 'search (journal page)' },
   { keys: ['g', 'a'], label: 'jump to about' },
   { keys: ['t'], label: 'toggle theme' },
 ];
