@@ -12,7 +12,13 @@ export type RunRequest = {
   cells: { index: number; source: string }[];
 };
 
-export function buildRunRequest(id: number, cells: NotebookCell[], index?: number): RunRequest {
+// `sources` holds reader edits by cell index; unedited cells run their saved source.
+export function buildRunRequest(
+  id: number,
+  cells: NotebookCell[],
+  index?: number,
+  sources: Record<number, string> = {},
+): RunRequest {
   const reset = index === undefined;
   return {
     type: 'run',
@@ -20,7 +26,7 @@ export function buildRunRequest(id: number, cells: NotebookCell[], index?: numbe
     reset,
     cells: cells.flatMap((cell, cellIndex) =>
       cell.cell_type === 'code' && (reset || index === cellIndex)
-        ? [{ index: cellIndex, source: cellText(cell.source) }]
+        ? [{ index: cellIndex, source: sources[cellIndex] ?? cellText(cell.source) }]
         : [],
     ),
   };
@@ -49,6 +55,7 @@ export type CellRun = {
   status: 'running' | 'completed' | 'error' | 'stopped' | 'previous';
   executionCount: number;
   outputs: NotebookOutput[];
+  durationMs?: number;
 };
 
 export function appendOutput(outputs: NotebookOutput[], output: NotebookOutput): NotebookOutput[] {

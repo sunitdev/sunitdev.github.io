@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   cellText,
   outputText,
@@ -10,6 +10,8 @@ import {
   type WidgetState,
 } from '@/lib/notebook-format';
 import { WidgetOutput } from './widget-output';
+import { CodeEditor } from './code-editor';
+import { PostOutline, type OutlineHeading } from './post-outline';
 import {
   appendOutput,
   buildRunRequest,
@@ -17,6 +19,31 @@ import {
   type RunnerEvent,
   type WidgetRequest,
 } from '@/lib/notebook-runner';
+
+type Tone = 'idle' | 'busy' | 'ok' | 'error';
+
+function headingId(title: string): string {
+  return (
+    title
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, '-')
+      .replace(/^-|-$/g, '') || 'section'
+  );
+}
+
+function markdownBlocks(cell: NotebookCell): { heading?: OutlineHeading; text: string }[] {
+  return cellText(cell.source)
+    .split(/\n\s*\n/)
+    .map((text) =>
+      text.startsWith('## ')
+        ? { heading: { id: headingId(text.slice(3).trim()), title: text.slice(3).trim() }, text }
+        : { text },
+    );
+}
+
+function formatDuration(ms: number): string {
+  return ms < 1000 ? `${Math.max(1, Math.round(ms))} ms` : `${(ms / 1000).toFixed(2)} s`;
+}
 
 export function Notebook({
   header,
@@ -35,7 +62,16 @@ export function Notebook({
   const [busy, setBusy] = useState(false);
   const [runTrigger, setRunTrigger] = useState<number | 'all' | null>(null);
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState('Saved results.');
+  const [status, setStatus] = useState('Saved results. Edit any code cell, then run it.');
+  const [tone, setTone] = useState<Tone>('idle');
+  const [sources, setSources] = useState<Record<number, string>>({});
+  const [hideCode, setHideCode] = useState(false);
+  const [copied, setCopied] = useState<number | null>(null);
+  const [dockVisible, setDockVisible] = useState(false);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const notebookRef = useRef<HTMLDivElement>(null);
+  const startedAt = useRef<Record<number, number>>({});
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [runs, setRuns] = useState<Record<number, CellRun>>({});
   const [widgetState, setWidgetState] = useState<WidgetState | undefined>(savedWidgetState);
   const [widgetsLive, setWidgetsLive] = useState(false);
@@ -70,16 +106,97 @@ export function Notebook({
     setInteractive(true);
     return () => {
       disposeWorker('Notebook closed.');
+      if (copiedTimer.current !== null) clearTimeout(copiedTimer.current);
     };
   }, [disposeWorker]);
 
-  function finish(message: string) {
+  // Show the floating run dock once the header toolbar has scrolled out of view.
+  useEffect(() => {
+    const toolbar = toolbarRef.current;
+    if (!toolbar || !('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver(([entry]) =>
+      setDockVisible(!entry.isIntersecting && entry.boundingClientRect.top < 0),
+    );
+    observer.observe(toolbar);
+    return () => observer.disconnect();
+  }, []);
+
+  // Reveal sections as they scroll in. Sections already on screen are never hidden.
+  useEffect(() => {
+    const root = notebookRef.current;
+    if (
+      !root ||
+      !('IntersectionObserver' in window) ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('is-visible');
+          observer.unobserve(entry.target);
+        }
+      },
+      { rootMargin: '0px 0px -8% 0px' },
+    );
+    for (const section of Array.from(root.children)) {
+      if (section.getBoundingClientRect().top < window.innerHeight) {
+        section.classList.add('is-visible');
+      } else {
+        observer.observe(section);
+      }
+    }
+    root.dataset.reveal = '';
+    return () => observer.disconnect();
+  }, []);
+
+  const headings = useMemo(
+    () =>
+      cells.flatMap((cell) =>
+        cell.cell_type === 'markdown'
+          ? markdownBlocks(cell).flatMap(({ heading }) => (heading ? [heading] : []))
+          : [],
+      ),
+    [cells],
+  );
+  const codeIndexes = useMemo(
+    () => cells.flatMap((cell, index) => (cell.cell_type === 'code' ? [index] : [])),
+    [cells],
+  );
+
+  function source(index: number): string {
+    return sources[index] ?? cellText(cells[index].source);
+  }
+
+  function edit(index: number, value: string) {
+    setSources((previous) => {
+      const next = { ...previous };
+      if (value === cellText(cells[index].source)) delete next[index];
+      else next[index] = value;
+      return next;
+    });
+  }
+
+  async function copy(index: number) {
+    try {
+      await navigator.clipboard.writeText(source(index));
+      setCopied(index);
+      if (copiedTimer.current !== null) clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(null), 1600);
+    } catch {
+      setStatus('Copying was blocked by the browser. Select the code and copy it instead.');
+    }
+  }
+
+  function finish(message: string, nextTone: Tone = 'ok') {
     clearLoadingTimer();
     busyRef.current = false;
     setBusy(false);
     setRunTrigger(null);
     setLoading(false);
     setStatus(message);
+    setTone(nextTone);
     widgetCompletionRef.current?.resolve();
     widgetCompletionRef.current = null;
   }
@@ -95,7 +212,7 @@ export function Notebook({
         ]),
       ),
     );
-    finish(message);
+    finish(message, 'error');
   }
 
   function run(index?: number) {
@@ -105,6 +222,7 @@ export function Notebook({
     setBusy(true);
     setRunTrigger(index ?? 'all');
     setLoading(true);
+    setTone('busy');
     setStatus('Loading Python… The first run downloads the browser runtime.');
     const id = ++requestRef.current;
     const reset = index === undefined;
@@ -142,6 +260,7 @@ export function Notebook({
             case 'cell-start':
               clearLoadingTimer();
               setLoading(false);
+              startedAt.current[event.index] = performance.now();
               setStatus(
                 `Running code cell ${cells.slice(0, event.index + 1).filter((cell) => cell.cell_type === 'code').length}…`,
               );
@@ -180,6 +299,10 @@ export function Notebook({
                 [event.index]: {
                   ...previous[event.index],
                   status: event.success ? 'completed' : 'error',
+                  durationMs:
+                    startedAt.current[event.index] === undefined
+                      ? undefined
+                      : performance.now() - startedAt.current[event.index],
                 },
               }));
               break;
@@ -192,6 +315,7 @@ export function Notebook({
                 event.success
                   ? 'Execution completed.'
                   : 'Execution stopped on a Python error. Use Run all to reconnect widgets or restore variables.',
+                event.success ? 'ok' : 'error',
               );
               break;
             case 'error':
@@ -202,7 +326,7 @@ export function Notebook({
           }
         };
       }
-      const request = buildRunRequest(id, cells, index);
+      const request = buildRunRequest(id, cells, index, sources);
       loadingTimer.current = setTimeout(() => {
         fail('Loading Python timed out. Check your connection and click Run to retry.');
       }, 90_000);
@@ -229,6 +353,7 @@ export function Notebook({
             widgetCompletionRef.current = { resolve, reject };
             busyRef.current = true;
             setBusy(true);
+            setTone('busy');
             setStatus('Updating notebook widgets…');
             const request: WidgetRequest = {
               type: 'widget',
@@ -255,105 +380,179 @@ export function Notebook({
         ]),
       ),
     );
-    finish('Stopped. Python variables were cleared; use Run all to start again.');
+    finish('Stopped. Python variables were cleared; use Run all to start again.', 'idle');
+  }
+
+  const runningIndex = codeIndexes.find((index) => runs[index]?.status === 'running');
+  const completedCount = codeIndexes.filter((index) => runs[index]?.status === 'completed').length;
+  const progress =
+    busy && runTrigger === 'all' && codeIndexes.length ? completedCount / codeIndexes.length : null;
+  const editedCount = Object.keys(sources).length;
+  const runAllLabel =
+    busy && runTrigger === 'all' ? (loading ? 'Loading…' : 'Running…') : 'Run all';
+
+  function runAllButton(extraClass = '') {
+    return (
+      <button
+        type="button"
+        className={`notebook-button notebook-button-primary ${extraClass}`}
+        aria-label="Run all"
+        title="Run every code cell in order with fresh Python variables"
+        aria-busy={busy && runTrigger === 'all'}
+        disabled={!interactive || busy || !codeIndexes.length}
+        onClick={() => run()}
+      >
+        {busy && runTrigger === 'all' && <span className="notebook-spinner" aria-hidden="true" />}
+        {runAllLabel}
+      </button>
+    );
   }
 
   return (
     <>
+      <PostOutline headings={headings} />
       <header className="post-header">
         {header}
-        <div className="notebook-toolbar">
+        <div className="notebook-toolbar" ref={toolbarRef}>
           <div className="notebook-buttons">
-            <button
-              type="button"
-              className="notebook-button"
-              aria-label="Run all"
-              title="Run every code cell in order with fresh Python variables"
-              aria-busy={busy && runTrigger === 'all'}
-              disabled={!interactive || busy || !cells.some((cell) => cell.cell_type === 'code')}
-              onClick={() => run()}
-            >
-              {busy && runTrigger === 'all' && (
-                <span className="notebook-spinner" aria-hidden="true" />
-              )}
-              {busy && runTrigger === 'all' ? (loading ? 'Loading…' : 'Running…') : 'Run all'}
-            </button>
+            {runAllButton()}
             {busy && (
               <button type="button" className="notebook-button" onClick={stop}>
                 Stop
               </button>
             )}
+            <button
+              type="button"
+              className="notebook-button"
+              aria-pressed={hideCode}
+              title="Hide code and read only the prose and results"
+              onClick={() => setHideCode((value) => !value)}
+            >
+              {hideCode ? 'Show code' : 'Hide code'}
+            </button>
+            {editedCount > 0 && (
+              <button
+                type="button"
+                className="notebook-button"
+                title="Put every edited cell back to the published code"
+                onClick={() => setSources({})}
+              >
+                Reset {editedCount} edit{editedCount === 1 ? '' : 's'}
+              </button>
+            )}
           </div>
-          <p className="notebook-status" role="status" aria-live="polite">
+          <p className="notebook-status" role="status" aria-live="polite" data-tone={tone}>
+            <span className="status-dot" aria-hidden="true" />
             {status}
           </p>
+          {progress !== null && (
+            <div className="run-progress" aria-hidden="true">
+              <div style={{ transform: `scaleX(${Math.max(progress, 0.03)})` }} />
+            </div>
+          )}
         </div>
         <noscript>
           <p className="notebook-status">Enable JavaScript to run Python here.</p>
         </noscript>
       </header>
-      <div className="notebook">
+      <div ref={notebookRef} className={hideCode ? 'notebook hide-code' : 'notebook'}>
         {cells.map((cell, index) => {
           const current = runs[index];
           const cellBusy =
             busy && (current?.status === 'running' || (loading && runTrigger === index));
           const outputs = current?.outputs ?? cell.outputs ?? [];
-          const ordinal = cells
-            .slice(0, index + 1)
-            .filter((entry) => entry.cell_type === 'code').length;
+          const ordinal = codeIndexes.indexOf(index) + 1;
+          const edited = sources[index] !== undefined;
+          const state = current?.status ?? 'saved';
           return (
-            <section key={index}>
+            <section key={index} id={cell.cell_type === 'code' ? `cell-${ordinal}` : undefined}>
               {cell.cell_type === 'markdown' ? (
                 <div className="markdown-cell">
-                  {cellText(cell.source)
-                    .split(/\n\s*\n/)
-                    .map((paragraph, part) =>
-                      paragraph.startsWith('## ') ? (
-                        <h2 key={part}>{paragraph.slice(3)}</h2>
-                      ) : (
-                        <p key={part}>{paragraph}</p>
-                      ),
-                    )}
+                  {markdownBlocks(cell).map(({ heading, text }, part) =>
+                    heading ? (
+                      <h2 key={part} id={heading.id}>
+                        {heading.title}
+                        <a
+                          href={`#${heading.id}`}
+                          className="heading-anchor"
+                          aria-label={`Link to ${heading.title}`}
+                        >
+                          #
+                        </a>
+                      </h2>
+                    ) : (
+                      <p key={part}>{text}</p>
+                    ),
+                  )}
                 </div>
               ) : cell.cell_type === 'code' ? (
-                <div className="code-cell" aria-busy={current?.status === 'running'}>
+                <div
+                  className="code-cell"
+                  data-state={state}
+                  aria-busy={current?.status === 'running'}
+                >
                   <div className="cell-label">
-                    <span>
-                      PYTHON / {current ? 'Live' : 'Saved'} In [
-                      {current?.executionCount ?? cell.execution_count ?? ' '}]{' '}
-                      {current &&
-                        ` / ${current.status === 'previous' ? 'previous session' : current.status}`}
+                    <span className="cell-meta">
+                      <span className="cell-dot" aria-hidden="true" />
+                      <span>
+                        PYTHON / {current ? 'Live' : 'Saved'} In [
+                        {current?.executionCount ?? cell.execution_count ?? ' '}]
+                        {current &&
+                          ` / ${current.status === 'previous' ? 'previous session' : current.status}`}
+                        {current?.durationMs !== undefined &&
+                          current.status !== 'previous' &&
+                          ` / ${formatDuration(current.durationMs)}`}
+                      </span>
+                      {edited && <span className="cell-badge">Edited</span>}
                     </span>
-                    <button
-                      type="button"
-                      className="notebook-button cell-run"
-                      disabled={!interactive || busy}
-                      aria-label={`Run code cell ${ordinal}`}
-                      title="Run this cell using the current Python variables; run earlier cells first"
-                      aria-busy={cellBusy}
-                      onClick={() => run(index)}
-                    >
-                      {cellBusy && <span className="notebook-spinner" aria-hidden="true" />}
-                      {cellBusy ? (loading ? 'Loading…' : 'Running…') : 'Run'}
-                    </button>
+                    <span className="cell-actions">
+                      {edited && (
+                        <button
+                          type="button"
+                          className="cell-action"
+                          title="Put this cell back to the published code"
+                          onClick={() => edit(index, cellText(cell.source))}
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="cell-action"
+                        aria-label={`Copy code cell ${ordinal}`}
+                        disabled={!interactive}
+                        onClick={() => void copy(index)}
+                      >
+                        {copied === index ? 'Copied ✓' : 'Copy'}
+                      </button>
+                      <button
+                        type="button"
+                        className="notebook-button cell-run"
+                        disabled={!interactive || busy}
+                        aria-label={`Run code cell ${ordinal}`}
+                        title="Run this cell using the current Python variables (Shift+Enter while editing)"
+                        aria-busy={cellBusy}
+                        onClick={() => run(index)}
+                      >
+                        {cellBusy && <span className="notebook-spinner" aria-hidden="true" />}
+                        {cellBusy ? (loading ? 'Loading…' : 'Running…') : '▶ Run'}
+                      </button>
+                    </span>
                   </div>
-                  <pre className="code-source">
-                    {highlightedSources?.[index] !== undefined ? (
-                      // Only markup generated from escaped source by the server highlighter.
-                      <code
-                        className="language-python"
-                        dangerouslySetInnerHTML={{ __html: highlightedSources[index] }}
-                      />
-                    ) : (
-                      <code className="language-python">{cellText(cell.source)}</code>
-                    )}
-                  </pre>
+                  <CodeEditor
+                    value={source(index)}
+                    savedHtml={edited ? undefined : highlightedSources?.[index]}
+                    label={`Python code cell ${ordinal}. Shift+Enter runs it.`}
+                    onChange={(value) => edit(index, value)}
+                    onRun={() => run(index)}
+                  />
                   {outputs.map((output, outputIndex) => {
                     const image = savedOutputImage(output);
                     const widget = output.data?.['application/vnd.jupyter.widget-view+json'];
                     return (
                       <div
-                        key={outputIndex}
+                        // A new execution remounts outputs so they animate in.
+                        key={`${current?.executionCount ?? 'saved'}-${outputIndex}`}
                         className={[
                           'cell-output',
                           output.output_type === 'error' || output.name === 'stderr'
@@ -394,6 +593,40 @@ export function Notebook({
             </section>
           );
         })}
+      </div>
+      <div className="run-dock" data-visible={dockVisible || undefined} inert={!dockVisible}>
+        {runAllButton('run-dock-button')}
+        {busy && (
+          <button type="button" className="notebook-button" onClick={stop}>
+            Stop
+          </button>
+        )}
+        {runningIndex !== undefined ? (
+          <a
+            className="run-dock-status"
+            data-tone={tone}
+            href={`#cell-${codeIndexes.indexOf(runningIndex) + 1}`}
+          >
+            <span className="status-dot" aria-hidden="true" />
+            Running cell {codeIndexes.indexOf(runningIndex) + 1} of {codeIndexes.length} ↓
+          </a>
+        ) : (
+          <span className="run-dock-status" data-tone={tone}>
+            <span className="status-dot" aria-hidden="true" />
+            {tone === 'busy'
+              ? status
+              : tone === 'error'
+                ? 'Stopped on an error'
+                : tone === 'ok'
+                  ? 'All set'
+                  : 'Saved results'}
+          </span>
+        )}
+        {progress !== null && (
+          <div className="run-progress" aria-hidden="true">
+            <div style={{ transform: `scaleX(${Math.max(progress, 0.03)})` }} />
+          </div>
+        )}
       </div>
     </>
   );

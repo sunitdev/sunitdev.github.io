@@ -3,7 +3,7 @@ import hljs from 'highlight.js/lib/core';
 import python from 'highlight.js/lib/languages/python';
 import { cellText, type NotebookCell } from './notebook-format';
 
-// Used by the server-rendered post page; no highlighter is needed in the browser.
+// Used by the server-rendered post page and by the browser editor for reader edits.
 const highlighter = hljs.newInstance();
 const detailedPython: LanguageFn = (api) => {
   const language = python(api);
@@ -62,20 +62,14 @@ const detailedPython: LanguageFn = (api) => {
 };
 highlighter.registerLanguage('python', detailedPython);
 
+export function highlightPython(source: string): string {
+  return highlighter.highlight(source, { language: 'python', ignoreIllegals: true }).value;
+}
+
 export function highlightNotebookSources(cells: NotebookCell[]): Record<number, string> {
   return Object.fromEntries(
     cells.flatMap((cell, index) =>
-      cell.cell_type === 'code'
-        ? [
-            [
-              index,
-              highlighter.highlight(cellText(cell.source), {
-                language: 'python',
-                ignoreIllegals: true,
-              }).value,
-            ],
-          ]
-        : [],
+      cell.cell_type === 'code' ? [[index, highlightPython(cellText(cell.source))]] : [],
     ),
   );
 }

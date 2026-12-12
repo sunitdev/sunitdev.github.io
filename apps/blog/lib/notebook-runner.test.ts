@@ -92,6 +92,11 @@ test('every notebook code cell runs unchanged, including widget definitions', ()
   const single = buildRunRequest(10, notebook.cells, 6);
   assert.equal(single.reset, false);
   assert.equal(single.cells[0].source, request.cells.at(-1)!.source);
+  const edited = buildRunRequest(11, notebook.cells, undefined, { 3: 'print("edited")' });
+  assert.equal(edited.cells.find((cell) => cell.index === 3)!.source, 'print("edited")');
+  assert.equal(edited.cells[0].source, request.cells[0].source);
+  const editedSingle = buildRunRequest(12, notebook.cells, 5, { 5: 'x = 1', 3: 'ignored' });
+  assert.deepEqual(editedSingle.cells, [{ index: 5, source: 'x = 1' }]);
 });
 
 test('widget view and state survive parsing, malformed views and tags fail validation', () => {
