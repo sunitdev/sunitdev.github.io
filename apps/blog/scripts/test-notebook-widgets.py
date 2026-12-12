@@ -33,6 +33,10 @@ for count, seed in [(100, 0), (100_000, 2_147_483_647)]:
     points, estimate = state["simulate_pi"](count, seed)
     assert len(points) == count and 0 <= estimate <= 4
     assert state["plot_points"](points).data.count("<circle ") == min(800, count)
+# Same seed, different sample counts: the plot must change, not repeat the first points.
+plots = [state["plot_points"](state["simulate_pi"](n, 42)[0]).data for n in (10_000, 12_500)]
+assert plots[0] != plots[1]
+assert "n = 12,500 · π ≈" in plots[1]
 assert message(state["sample_slider"], {"method": "update", "state": {"value": 100}})
 assert message(state["seed_input"], {"method": "update", "state": {"value": "7"}})
 assert message(state["run_button"], {"method": "custom", "content": {"event": "click"}})
