@@ -40,6 +40,14 @@ export type WidgetRequest = {
   buffers: number[][];
 };
 
+export type WarmRequest = { type: 'warm' };
+
+/** Runtime lifecycle, broadcast by the worker without a request id. */
+export type RuntimeEvent =
+  | { type: 'progress'; stage: number; total: number; label: string }
+  | { type: 'ready' }
+  | { type: 'runtime-error'; message: string };
+
 export type RunnerEvent = { id: number } & (
   | { type: 'loading' }
   | { type: 'clear-output'; index: number; wait: boolean }

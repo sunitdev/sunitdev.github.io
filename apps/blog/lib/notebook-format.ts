@@ -40,6 +40,14 @@ export function cellText(value: NotebookText | undefined): string {
   return Array.isArray(value) ? value.join('') : (value ?? '');
 }
 
+/** Alt text an author gave a cell's figures in `metadata.journal.alt`, if any. */
+export function cellFigureAlt(cell: NotebookCell): string | undefined {
+  const journal = cell.metadata?.journal;
+  if (record(journal) && typeof journal.alt === 'string' && journal.alt.trim()) {
+    return journal.alt.trim();
+  }
+}
+
 export function savedOutputImage(output: NotebookOutput): string | undefined {
   if (output.data?.['image/svg+xml']) {
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(cellText(output.data['image/svg+xml']))}`;
@@ -106,6 +114,14 @@ export function parseNotebook(text: string, label: string): NotebookDocument {
         !cell.metadata.tags.every((tag) => typeof tag === 'string'))
     ) {
       return invalid(`cell ${index}: invalid metadata tags`);
+    }
+    const cellJournal = cell.metadata.journal;
+    if (
+      cellJournal !== undefined &&
+      (!record(cellJournal) ||
+        (cellJournal.alt !== undefined && typeof cellJournal.alt !== 'string'))
+    ) {
+      return invalid(`cell ${index}: invalid journal metadata`);
     }
     if (cell.cell_type !== 'code') continue;
     if (

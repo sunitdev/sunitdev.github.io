@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ThemeToggle } from './theme-toggle';
+import { SearchButton } from './search-button';
 import { site } from '@/lib/site';
 
 export function Nav({ active }: { active?: 'journal' }) {
@@ -15,6 +16,7 @@ export function Nav({ active }: { active?: 'journal' }) {
             Journal
           </Link>
           <Link href="/#about">About</Link>
+          <SearchButton />
           <ThemeToggle />
         </div>
       </div>

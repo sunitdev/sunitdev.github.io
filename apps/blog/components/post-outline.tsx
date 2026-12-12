@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-
-export type OutlineHeading = { id: string; title: string };
+import type { OutlineHeading } from '@/lib/notebook-markdown';
 
 // Reading progress bar plus a sticky, scroll-aware outline of the post's section headings.
 export function PostOutline({ headings }: { headings: OutlineHeading[] }) {

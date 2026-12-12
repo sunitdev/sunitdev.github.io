@@ -2,6 +2,9 @@ import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { Providers } from './providers';
 import { ShortcutsOverlay } from '@/components/shortcuts-overlay';
+import { CommandPalette, type PaletteEntry } from '@/components/command-palette';
+import { posts } from '@/content/posts';
+import { notebookMarkdown } from '@/lib/notebooks';
 import { site } from '@/lib/site';
 import './globals.css';
 
@@ -52,6 +55,37 @@ export const viewport: Viewport = {
   ],
 };
 
+// Everything the command palette can jump to, gathered at build time.
+function paletteEntries(): PaletteEntry[] {
+  const pages: PaletteEntry[] = [
+    { group: 'Pages', title: 'Home', detail: 'Start here', href: '/' },
+    {
+      group: 'Pages',
+      title: 'Journal',
+      detail: 'Every note',
+      href: '/blog/',
+      keywords: 'blog posts',
+    },
+    { group: 'Pages', title: 'About', detail: 'About this space', href: '/#about' },
+  ];
+  const notes = posts.map<PaletteEntry>((post) => ({
+    group: 'Notes',
+    title: post.title,
+    detail: post.topic,
+    href: `/blog/${post.slug}/`,
+    keywords: `${post.description} ${post.label}`,
+  }));
+  const sections = posts.flatMap((post) =>
+    notebookMarkdown(post.notebook).headings.map<PaletteEntry>((heading) => ({
+      group: 'Sections',
+      title: heading.title,
+      detail: post.title,
+      href: `/blog/${post.slug}/#${heading.id}`,
+    })),
+  );
+  return [...notes, ...sections, ...pages];
+}
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
@@ -69,6 +103,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </a>
           {children}
           <ShortcutsOverlay />
+          <CommandPalette entries={paletteEntries()} />
         </Providers>
       </body>
     </html>

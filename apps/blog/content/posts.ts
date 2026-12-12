@@ -9,6 +9,8 @@ export type Post = {
   label: string;
   notebook: string;
   featured: boolean;
+  /** Position in the journal's reading order; lower comes first. */
+  order?: number;
   previewImage?: { alt: string; caption: string };
 };
 

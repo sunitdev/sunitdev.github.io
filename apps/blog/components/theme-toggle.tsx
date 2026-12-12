@@ -47,6 +47,7 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
+      data-theme-toggle
       onClick={toggle}
       aria-label={mounted ? `Switch to ${isDark ? 'light' : 'dark'} theme` : 'Toggle theme'}
       className="text-fg-muted hover:bg-bg-alt hover:text-fg flex h-11 w-11 shrink-0 items-center justify-center transition-colors"

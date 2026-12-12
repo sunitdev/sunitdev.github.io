@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import { SiteShell } from '@/components/site-shell';
 import { Hero } from '@/components/hero';
-import { featuredPost } from '@/content/posts';
+import { featuredPost, posts } from '@/content/posts';
+import { transitionName } from '@/lib/transition-name';
 import { notebookPreviewImage } from '@/lib/notebooks';
 import { highlightPython } from '@/lib/notebook-highlight';
 import { PiPreview } from '@/components/pi-preview';
@@ -37,7 +38,13 @@ export default function Home() {
                 <span className="eyebrow text-fg-muted">{featuredPost.label}</span>
               </div>
               <h2 id="featured-title" className="headline">
-                <Link href={`/blog/${featuredPost.slug}/`}>{featuredPost.title}</Link>
+                <Link
+                  href={`/blog/${featuredPost.slug}/`}
+                  className="vt"
+                  style={transitionName(featuredPost.slug)}
+                >
+                  {featuredPost.title}
+                </Link>
               </h2>
               <p className="featured-description">{featuredPost.description}</p>
               <Link href={postHref} className="journal-link">
@@ -73,6 +80,34 @@ export default function Home() {
                 and try a variation of your own.
               </p>
             </aside>
+          </section>
+        )}
+        {posts.length > 1 && (
+          <section className="more-notes" aria-labelledby="more-notes-title">
+            <div className="more-notes-head">
+              <h2 id="more-notes-title" className="eyebrow">
+                More from the journal
+              </h2>
+              <Link href="/blog/" className="journal-link">
+                All notes <span className="link-arrow">→</span>
+              </Link>
+            </div>
+            <ol>
+              {posts
+                .filter((post) => post.slug !== featuredPost?.slug)
+                .slice(0, 3)
+                .map((post) => (
+                  <li key={post.slug}>
+                    <Link href={`/blog/${post.slug}/`}>
+                      <span className="eyebrow text-accent">{post.topic}</span>
+                      <span className="more-title headline vt" style={transitionName(post.slug)}>
+                        {post.title}
+                      </span>
+                      <span className="more-description">{post.description}</span>
+                    </Link>
+                  </li>
+                ))}
+            </ol>
           </section>
         )}
         <section id="about" className="about-journal" aria-labelledby="about-title">

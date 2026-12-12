@@ -1,12 +1,17 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import 'katex/dist/katex.min.css';
 import { SiteShell } from '@/components/site-shell';
 import { Notebook } from '@/components/notebook';
+import { KeepReading } from '@/components/keep-reading';
 import { posts } from '@/content/posts';
 import { readNotebook } from '@/lib/notebooks';
 import { highlightNotebookSources } from '@/lib/notebook-highlight';
+import { renderNotebookMarkdown } from '@/lib/notebook-markdown';
 import { notebookDownloadUrl } from '@/lib/notebook-format';
+import { transitionName } from '@/lib/transition-name';
+import { colabUrl } from '@/lib/site';
 
 export const dynamicParams = false;
 export function generateStaticParams() {
@@ -32,6 +37,7 @@ export default async function Post({ params }: Props) {
   if (!post) notFound();
   const notebook = readNotebook(post.notebook);
   const cells = notebook.cells;
+  const markdown = renderNotebookMarkdown(cells, post.notebook);
   return (
     <SiteShell active="journal" mainClassName="container-prose">
       <Notebook
@@ -43,20 +49,33 @@ export default async function Post({ params }: Props) {
             <p className="eyebrow text-fg-muted mt-8">
               {post.topic} / {post.label}
             </p>
-            <h1 className="headline">{post.title}</h1>
+            <h1 className="headline vt" style={transitionName(post.slug)}>
+              {post.title}
+            </h1>
             <p className="description">{post.description}</p>
             <div className="post-actions">
               <a href={notebookDownloadUrl(post.notebook)} download className="primary-link">
                 Download Python notebook ↓
+              </a>
+              <a
+                href={colabUrl(post.notebook)}
+                className="secondary-link"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open in Colab ↗
               </a>
             </div>
           </>
         }
         cells={cells}
         highlightedSources={highlightNotebookSources(cells)}
-        figureAlt={post.previewImage?.alt}
+        markdownHtml={markdown.html}
+        headings={markdown.headings}
+        storageKey={post.slug}
         savedWidgetState={notebook.widgetState}
       />
+      <KeepReading slug={post.slug} />
     </SiteShell>
   );
 }

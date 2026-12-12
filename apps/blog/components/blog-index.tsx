@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { posts, type Post } from '@/content/posts';
 import { notebookPreviewImage } from '@/lib/notebooks';
 import { JournalFilter } from './journal-filter';
+import { transitionName } from '@/lib/transition-name';
 
 function EssayRow({ post, number }: { post: Post; number: number }) {
   const previewSrc = post.previewImage ? notebookPreviewImage(post.notebook) : undefined;
@@ -15,7 +16,9 @@ function EssayRow({ post, number }: { post: Post; number: number }) {
         </p>
         <div className="row-link">
           <h2 className="headline">
-            <Link href={`/blog/${post.slug}/`}>{post.title}</Link>
+            <Link href={`/blog/${post.slug}/`} className="vt" style={transitionName(post.slug)}>
+              {post.title}
+            </Link>
           </h2>
           <Link
             href={`/blog/${post.slug}/`}

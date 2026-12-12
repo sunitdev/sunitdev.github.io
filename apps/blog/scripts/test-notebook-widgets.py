@@ -83,7 +83,72 @@ assert message(state["button"], {"method": "custom", "content": {"event": "click
 assert state["result"].outputs[0]["text"] == "Result: 0\n"
 assert json.loads(namespace["_widget_state"]())["state"]
 namespace["_reset"]()
+
+
+def run_notebook(name):
+    namespace["_reset"]()
+    document = json.loads((ROOT / f"notebooks/{name}.ipynb").read_text())
+    for cell in document["cells"]:
+        if cell["cell_type"] == "code":
+            assert namespace["_execute"]("".join(cell["source"])), name
+    return namespace["_shell"].user_ns
+
+
+def svg(output):
+    return output["data"]["image/svg+xml"]
+
+
+# Bayes' rule: the numbers the essay quotes, validation, and live slider updates.
+state = run_notebook("bayes-rule")
+assert round(state["bayes"](0.01, 0.99, 0.95), 3) == 0.167
+assert round(state["bayes"](0.2, 0.99, 0.95), 3) == 0.832
+assert state["population_counts"](0.01, 0.99, 0.95) == {
+    "sick_positive": 10,
+    "healthy_positive": 50,
+    "sick_negative": 0,
+    "healthy_negative": 940,
+}
+try:
+    state["bayes"](1.5, 0.99, 0.95)
+    raise AssertionError("an out-of-range prevalence must be rejected")
+except ValueError:
+    pass
+assert message(state["prevalence_slider"], {"method": "update", "state": {"value": 20.0}})
+rendered = state["bayes_output"].outputs
+assert "83.2%" in rendered[0]["text"] and "198 of them sick" in svg(rendered[1])
+assert len(state["bayes_output"].outputs) == 2
+
+# Gradient descent: stability limit, momentum, and the live path.
+state = run_notebook("gradient-descent")
+final_loss = lambda rate: state["loss"](*state["descend"](learning_rate=rate)[-1])  # noqa: E731
+assert final_loss(0.08) < 1e-3 and final_loss(0.105) > 1e3
+assert state["steps_to_reach"](1e-4, learning_rate=0.01, momentum=0.9) == 105
+assert state["steps_to_reach"](1e-4, learning_rate=0.01) == 297
+try:
+    state["descend"](learning_rate=0)
+    raise AssertionError("a zero learning rate must be rejected")
+except ValueError:
+    pass
+assert message(state["rate_slider"], {"method": "update", "state": {"value": 0.105}})
+assert "η = 0.105" in svg(state["descent_output"].outputs[0])
+assert message(state["momentum_slider"], {"method": "update", "state": {"value": 0.5}})
+assert "momentum 0.5" in svg(state["descent_output"].outputs[0])
+assert len(state["descent_output"].outputs) == 1
+
+# Neural network: training reaches the quoted accuracy; the panel trains on demand.
+state = run_notebook("tiny-neural-network")
+assert state["accuracy"](state["network"], state["points"]) == 1.0
+assert message(state["hidden_slider"], {"method": "update", "state": {"value": 2}})
+assert message(state["epochs_slider"], {"method": "update", "state": {"value": 200}})
+assert message(state["train_button"], {"method": "custom", "content": {"event": "click"}})
+rendered = state["network_output"].outputs
+assert rendered[0]["text"].startswith("Final loss") and "2 hidden neurons" in svg(rendered[1])
+assert state["network_note"].value == "Live results: 2 hidden neurons, seed 1."
+assert message(state["seed_input"], {"method": "update", "state": {"value": "x"}})
+assert state["train_button"].disabled
+namespace["_reset"]()
 print(
     "Notebook widget checks passed: Python values, callbacks, validation, plots, "
-    "output replacement, and a second simulation."
+    "output replacement, a second simulation, and the Bayes, gradient descent, and "
+    "neural network notebooks."
 )

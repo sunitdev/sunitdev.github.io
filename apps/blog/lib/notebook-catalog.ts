@@ -30,6 +30,7 @@ export function discoverPublishedNotebooks(sourceDirectory: string): Post[] {
       }
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(journal.slug) || slugs.has(journal.slug)) invalid();
       if (journal.featured !== undefined && typeof journal.featured !== 'boolean') invalid();
+      if (journal.order !== undefined && !Number.isFinite(journal.order)) invalid();
       const preview = journal.previewImage;
       if (
         preview !== undefined &&
@@ -44,11 +45,16 @@ export function discoverPublishedNotebooks(sourceDirectory: string): Post[] {
         topic: journal.topic,
         label: journal.label,
         featured: journal.featured ?? false,
+        ...(journal.order !== undefined ? { order: journal.order } : {}),
         notebook: filename,
         ...(preview ? { previewImage: preview } : {}),
       });
     }
   }
   visit(sourceDirectory);
-  return posts;
+  // Reading order: an explicit `order` first, then the rest by file path.
+  return posts
+    .map((post, index) => ({ post, index }))
+    .sort((a, b) => (a.post.order ?? Infinity) - (b.post.order ?? Infinity) || a.index - b.index)
+    .map(({ post }) => post);
 }

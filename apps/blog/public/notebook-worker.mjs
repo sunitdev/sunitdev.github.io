@@ -1,6 +1,7 @@
 // GitHub Pages serves this worker without a Python backend.
 const indexURL = 'https://cdn.jsdelivr.net/pyodide/v314.0.7/full/';
 let runtime;
+let ready = false;
 let activeRequest;
 let activeCell;
 let executionCount = 0;
@@ -152,10 +153,24 @@ def _widget_state():
     return json.dumps(widgets.Widget.get_manager_state(drop_defaults=False))
 `;
 
+// Progress is broadcast without a request id: a warm-up has none, and a run may join it.
+const STAGES = ['Downloading the Python runtime', 'Loading IPython', 'Installing ipywidgets'];
+function progress(stage) {
+  self.postMessage({
+    type: 'progress',
+    stage: stage + 1,
+    total: STAGES.length,
+    label: STAGES[stage],
+  });
+}
+
 async function initialize() {
+  progress(0);
   const { loadPyodide } = await import(`${indexURL}pyodide.mjs`);
   const pyodide = await loadPyodide({ indexURL });
+  progress(1);
   await pyodide.loadPackage(['ipython', 'micropip']);
+  progress(2);
   // These pure-Python wheels use IPython and traitlets already supplied by Pyodide.
   await pyodide.runPythonAsync(`import micropip
 await micropip.install(['comm==0.2.3', 'ipywidgets==8.1.9'], deps=False)`);
@@ -171,11 +186,30 @@ await micropip.install(['comm==0.2.3', 'ipywidgets==8.1.9'], deps=False)`);
   });
   pyodide.runPython(bootstrap);
   pyodide.setStdin({ error: true });
+  ready = true;
+  self.postMessage({ type: 'ready' });
   return pyodide;
+}
+
+function startRuntime() {
+  if (!runtime) {
+    const starting = initialize();
+    runtime = starting;
+    starting.catch((error) => {
+      if (runtime === starting) runtime = undefined;
+      self.postMessage({ type: 'runtime-error', message: String(error) });
+    });
+  }
+  return runtime;
 }
 
 /** @param {MessageEvent<import('../lib/notebook-runner').RunRequest | import('../lib/notebook-runner').WidgetRequest>} event */
 self.onmessage = async ({ data: request }) => {
+  // A reader showed intent to run code: start downloading Python before the click.
+  if (request.type === 'warm') {
+    startRuntime();
+    return;
+  }
   if (!['run', 'widget'].includes(request.type) || busy) return;
   busy = true;
   activeRequest = request.id;
@@ -188,11 +222,8 @@ self.onmessage = async ({ data: request }) => {
     send({ type: 'widgets', state });
   }
   try {
-    if (!runtime) {
-      send({ type: 'loading' });
-      runtime = initialize();
-    }
-    const pyodide = await runtime;
+    if (!ready) send({ type: 'loading' });
+    const pyodide = await startRuntime();
     if (request.type === 'widget') {
       activeCell = widgetCells.get(request.modelId);
       if (activeCell === undefined) throw new Error('Widget session expired. Use Run all.');
@@ -243,7 +274,6 @@ self.onmessage = async ({ data: request }) => {
     }
     send({ type: 'done', success: true });
   } catch (error) {
-    runtime = undefined;
     send({ type: 'error', message: String(error) });
   } finally {
     busy = false;
